@@ -65,6 +65,7 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "anemia", label: "Anemia", synonyms: ["low blood", "low hemoglobin"] },
     { key: "abnormal_heart_rhythm", label: "Abnormal heart rhythm", synonyms: ["palpitations", "irregular heartbeat"] },
     { key: "high_blood_pressure", label: "High blood pressure", synonyms: ["hypertension", "high BP"] },
+    { key: "low_blood_pressure", label: "Low blood pressure / dizzy on standing", synonyms: ["low BP", "hypotension", "lightheaded standing up", "postural dizziness"] },
     { key: "shortness_of_breath", label: "Shortness of breath", synonyms: ["breathlessness", "out of breath"] },
     { key: "bleeding", label: "Bleeding", synonyms: ["excessive bleeding"] },
   ],
@@ -114,6 +115,7 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "bumpy_skin", label: "Bumpy skin", synonyms: ["keratosis", "rough skin"] },
     { key: "dermatitis", label: "Dermatitis", synonyms: ["skin inflammation"] },
     { key: "pale_skin", label: "Pale skin", synonyms: ["pallor", "looking pale"] },
+    { key: "skin_darkening", label: "Skin darkening (patchy)", synonyms: ["hyperpigmentation", "darkening skin", "bronzing", "dark patches"] },
     { key: "bruising", label: "Easy bruising", synonyms: ["bruises easily"] },
     { key: "skin_rash", label: "Skin rash", synonyms: ["rash"] },
   ],
@@ -140,6 +142,7 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "lethargy", label: "Lethargy", synonyms: ["sluggishness"] },
     { key: "loss_of_taste_smell", label: "Loss of taste/smell", synonyms: ["can't taste", "can't smell"] },
     { key: "low_libido", label: "Low libido", synonyms: ["low sex drive", "reduced desire"] },
+    { key: "salt_cravings", label: "Salt cravings", synonyms: ["craving salty food", "want salt"] },
     { key: "poor_wound_healing", label: "Poor wound healing", synonyms: ["slow healing", "wounds don't heal"] },
     { key: "premature_gray_hair", label: "Premature gray hair", synonyms: ["early graying"] },
     { key: "mouth_sores", label: "Mouth sores", synonyms: ["ulcers in mouth"] },
@@ -1138,6 +1141,38 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     max_possible_score: 29,
     food_sources: null,
     note: "Consult a doctor or endocrinologist. Stress-related cortisol imbalance is a lower-confidence, 'possible' flag — best confirmed with a diurnal cortisol test.",
+  },
+  {
+    target: "low_cortisol_adrenal_insufficiency_pattern",
+    category: "hormone",
+    display_name: "Low Cortisol / Adrenal Insufficiency Pattern",
+    normal_range: { low: 5, high: 23, unit: "mcg/dL (morning serum cortisol, approx.)" },
+    low_condition_name: "Adrenal insufficiency (Addison's disease if primary)",
+    high_condition_name: "N/A (this flag is for LOW cortisol / adrenal insufficiency)",
+    confirming_lab_test:
+      "Early-morning serum cortisol + ACTH, and an ACTH (Synacthen) stimulation test",
+    // Adrenal insufficiency is uncommon; damped so it stays a considered, referral-worthy
+    // possibility rather than topping a list off generic fatigue.
+    prevalence: 0.5,
+    signals: [
+      // Salt craving + patchy skin darkening (hyperpigmentation) + postural low BP are the
+      // signs that distinguish LOW cortisol from the far commoner high-cortisol/stress picture.
+      { type: "symptom", key: "salt_cravings", weight: 5, onset: "late" },
+      { type: "symptom", key: "skin_darkening", weight: 5, onset: "late" },
+      { type: "symptom", key: "low_blood_pressure", weight: 4, onset: "early" },
+      { type: "symptom", key: "weight_loss", weight: 3, onset: "early" },
+      { type: "symptom", key: "poor_appetite", weight: 2, onset: "early" },
+      { type: "symptom", key: "nausea", weight: 2, onset: "early" },
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "symptom", key: "general_weakness", weight: 2, onset: "early" },
+      { type: "symptom", key: "dizziness", weight: 2, onset: "early" },
+      { type: "symptom", key: "low_libido", weight: 1, onset: "early" },
+      // Autoimmune adrenalitis is the commonest cause of primary adrenal insufficiency.
+      { type: "condition", key: "autoimmune_disorder_other", weight: 2 },
+    ],
+    max_possible_score: 30,
+    food_sources: null,
+    note: "Consult a doctor promptly. Unlike the stress/high-cortisol pattern, this flags possible adrenal insufficiency (low cortisol) — potentially serious, so it needs medical evaluation, not supplements.",
   },
 
   // ---------------- ORGAN FLAGS (advisory) ----------------

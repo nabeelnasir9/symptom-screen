@@ -34,9 +34,9 @@ for (const e of KNOWLEDGE_BASE) {
 }
 const nCat = c => KNOWLEDGE_BASE.filter(e => e.category === c).length;
 assert(nCat("nutrient") === 26, `26 nutrient targets (got ${nCat("nutrient")})`);
-assert(nCat("hormone") === 6, `6 hormone targets (got ${nCat("hormone")})`);
+assert(nCat("hormone") === 7, `7 hormone targets (got ${nCat("hormone")})`);
 assert(nCat("organ_flag") === 2, `2 organ-flag targets (got ${nCat("organ_flag")})`);
-assert(KNOWLEDGE_BASE.length === 34, `34 targets total (got ${KNOWLEDGE_BASE.length})`);
+assert(KNOWLEDGE_BASE.length === 35, `35 targets total (got ${KNOWLEDGE_BASE.length})`);
 
 console.log("\n== 4. BMI derivation ==");
 assert(Math.round(computeBmi(170, 65)) === 22, "170cm/65kg ~= 22 BMI");
