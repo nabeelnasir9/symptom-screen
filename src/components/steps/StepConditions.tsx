@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CONDITION_TAXONOMY } from "@/lib/knowledge-base";
+import { CONDITION_TAXONOMY, MEDICATION_KEYS } from "@/lib/knowledge-base";
 import type { ConditionDef, Sex } from "@/lib/types";
 import { IconCheck, IconSearch } from "@/components/Icons";
 
@@ -37,7 +37,16 @@ export function StepConditions({
   const sexLabel = sex === "female" ? "Women's health" : "Men's health";
   const groups: { title: string; items: ConditionDef[] }[] = [
     { title: sexLabel, items: filtered.filter((c) => c.scope === sex) },
-    { title: "General", items: filtered.filter((c) => c.scope === "general") },
+    {
+      title: "General",
+      items: filtered.filter(
+        (c) => c.scope === "general" && !MEDICATION_KEYS.has(c.key),
+      ),
+    },
+    {
+      title: "Medications & procedures",
+      items: filtered.filter((c) => MEDICATION_KEYS.has(c.key)),
+    },
   ];
 
   const Option = ({ c }: { c: ConditionDef }) => {

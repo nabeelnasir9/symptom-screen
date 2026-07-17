@@ -41,6 +41,14 @@ export interface KnowledgeBaseEntry {
    * Undefined means it applies to everyone.
    */
   sex?: Sex;
+  /**
+   * How common this deficiency is in the general population, 0–1 (default 1). Multiplied into the
+   * final match score so that a rare deficiency with few possible signals (e.g. B5, which has a
+   * small max_possible_score) can't outrank a common one just because a couple of non-specific
+   * symptoms happen to match its short list. Common deficiencies (iron, D, B12) = 1.0; rare ones
+   * are damped. Undefined is treated as 1.0.
+   */
+  prevalence?: number;
   note?: string;
 }
 

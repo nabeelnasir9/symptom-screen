@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 /** Bump when scoring weights change so old shared links still render their original results. */
-export const KB_VERSION = 3;
+export const KB_VERSION = 4;
 
 /** Advisory (organ_flag) cards never display above this match %, per spec Section 1 / KB note 4. */
 export const ORGAN_FLAG_MAX_PCT = 60;
@@ -20,10 +20,13 @@ export const ORGAN_FLAG_MAX_PCT = 60;
 /** Global cap — never show 100%, to reinforce "this is not certainty". */
 export const GLOBAL_MAX_PCT = 95;
 
-/** Results below this match % are dropped as noise. Set at 20 (not higher) so genuinely
- *  diffuse presentations — several mild signals across different nutrients — still surface
- *  their best candidates rather than returning an empty, discouraging result. */
-export const MIN_SCORE_PCT = 20;
+/** Results below this match % are dropped as noise. Set at 10 (not higher) so genuinely
+ *  diffuse or early presentations — a client arriving with just one or two mild signals,
+ *  which is the common walk-in case — still surface their best low-confidence candidates
+ *  (clearly labelled "Low likelihood") rather than returning an empty, discouraging result.
+ *  As the KB grew, common deficiencies' denominators rose, so a lone "fatigue" was slipping
+ *  below the old threshold — 10 keeps that walk-in from hitting a blank screen. */
+export const MIN_SCORE_PCT = 10;
 
 // ---------------------------------------------------------------------------
 // Symptom taxonomy — one category per symptom (drives the tabbed picker UI).
@@ -50,8 +53,11 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "depression", label: "Depression", synonyms: ["low mood", "sadness"] },
     { key: "irritability", label: "Irritability", synonyms: ["short temper", "moody"] },
     { key: "insomnia", label: "Insomnia", synonyms: ["can't sleep", "trouble sleeping"] },
-    { key: "chronic_stress", label: "Chronic stress", synonyms: ["over stress", "stressed", "burnout", "high cortisol"] },
+    { key: "chronic_stress", label: "Chronic stress", synonyms: ["over stress", "burnout", "high cortisol", "long-term stress"] },
+    { key: "stress", label: "Stress / feeling stressed", synonyms: ["stressed", "under pressure", "tension", "overwhelmed"] },
+    { key: "anxiety", label: "Anxiety / nervousness", synonyms: ["anxious", "nervous", "on edge", "worried", "panicky"] },
     { key: "mood_swings", label: "Mood swings", synonyms: ["emotional ups and downs"] },
+    { key: "blood_sugar_swings", label: "Blood sugar swings", synonyms: ["sugar crashes", "hypoglycemia", "unstable blood sugar", "sugar cravings"] },
     { key: "eating_disorder", label: "Eating disorder" },
     { key: "seizures", label: "Seizures", synonyms: ["fits", "convulsions"] },
   ],
@@ -87,16 +93,19 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "joint_pain", label: "Joint pain", synonyms: ["aching joints", "stiff joints"] },
     { key: "muscle_cramps", label: "Muscle cramps", synonyms: ["cramps", "spasms"] },
     { key: "muscle_weakness", label: "Muscle weakness", synonyms: ["weak muscles"] },
+    { key: "muscle_ache", label: "Muscle aches / soreness", synonyms: ["muscle pain", "aching muscles", "body aches", "sore muscles", "myalgia"] },
     { key: "weak_bones", label: "Weak bones", synonyms: ["brittle bones", "osteoporosis"] },
     { key: "poor_bone_growth", label: "Poor bone growth" },
   ],
   Nerves: [
     { key: "headache", label: "Headache", synonyms: ["head pain"] },
+    { key: "migraine", label: "Migraine attacks", synonyms: ["migraines", "severe headache", "throbbing headache with aura"] },
     { key: "numbness", label: "Numbness", synonyms: ["hands going numb", "haath sunn hona", "numb hands"] },
     { key: "tingling", label: "Tingling", synonyms: ["pins and needles", "jhunjhuni"] },
     { key: "memory_loss", label: "Memory loss", synonyms: ["forgetfulness"] },
     { key: "dementia", label: "Dementia" },
     { key: "vertigo", label: "Vertigo", synonyms: ["spinning", "balance problems"] },
+    { key: "poor_coordination", label: "Poor coordination", synonyms: ["clumsiness", "unsteady", "balance problems", "ataxia"] },
   ],
   Skin: [
     { key: "acne", label: "Acne", synonyms: ["pimples"] },
@@ -114,6 +123,7 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "bleeding_gums", label: "Bleeding gums" },
     { key: "blood_in_stools", label: "Blood in stools", synonyms: ["blood in stool"] },
     { key: "brittle_nails", label: "Brittle nails", synonyms: ["weak nails"] },
+    { key: "nail_white_spots", label: "White spots on nails", synonyms: ["white marks on nails", "spots on nails", "leukonychia"] },
     { key: "chest_pain", label: "Chest pain" },
     { key: "dehydration", label: "Dehydration" },
     { key: "delayed_growth", label: "Delayed growth" },
@@ -132,7 +142,10 @@ export const SYMPTOM_TAXONOMY: Record<SymptomCategory, SymptomDef[]> = {
     { key: "low_libido", label: "Low libido", synonyms: ["low sex drive", "reduced desire"] },
     { key: "poor_wound_healing", label: "Poor wound healing", synonyms: ["slow healing", "wounds don't heal"] },
     { key: "premature_gray_hair", label: "Premature gray hair", synonyms: ["early graying"] },
-    { key: "mouth_sores", label: "Mouth sores", synonyms: ["sore tongue", "ulcers in mouth"] },
+    { key: "mouth_sores", label: "Mouth sores", synonyms: ["ulcers in mouth"] },
+    { key: "cracked_mouth_corners", label: "Cracked corners of mouth", synonyms: ["angular cheilitis", "cracked lips", "sore lips", "cheilosis"] },
+    { key: "sore_tongue", label: "Sore / inflamed tongue", synonyms: ["glossitis", "swollen tongue", "smooth tongue", "red tongue"] },
+    { key: "burning_feet", label: "Burning feet", synonyms: ["burning sensation in feet", "hot feet"] },
     { key: "swelling_hands_feet", label: "Swelling of hands/feet", synonyms: ["edema", "swollen feet"] },
     { key: "swollen_throat", label: "Swollen throat" },
     { key: "tooth_cavities", label: "Tooth cavities", synonyms: ["cavities"] },
@@ -223,7 +236,37 @@ export const CONDITION_TAXONOMY: ConditionDef[] = [
   { key: "autoimmune_disorder_other", label: "Other autoimmune disorder", scope: "general" },
   { key: "smoker", label: "Smoker", synonyms: ["I smoke"], scope: "general" },
   { key: "heavy_alcohol_use", label: "Heavy alcohol use", scope: "general" },
+
+  // ---- Medications & procedures (drug-induced depletion) ----
+  // Modelled as conditions so they feed the same scoring path. Links are the well-established,
+  // reference-grade ones (Cleveland Clinic "Vitamin Deficiency" causes section + NIH ODS):
+  // metformin→B12, PPIs→B12/iron/calcium/magnesium, loop/thiazide diuretics→potassium/magnesium,
+  // isoniazid→B6, methotrexate/DMARDs→folate, long-term steroids→calcium & vitamin D,
+  // bariatric surgery→B12/iron/calcium/vitamin D (broad malabsorption).
+  { key: "med_metformin", label: "Metformin", synonyms: ["Glucophage", "diabetes tablet"], scope: "general" },
+  { key: "med_ppi", label: "Acid reducer (PPI: omeprazole / pantoprazole)", synonyms: ["omeprazole", "pantoprazole", "PPI", "Nexium", "Losec"], scope: "general" },
+  { key: "med_diuretic", label: "Diuretic (water pill)", synonyms: ["furosemide", "Lasix", "hydrochlorothiazide", "water tablet"], scope: "general" },
+  { key: "med_isoniazid", label: "Isoniazid (TB medication)", synonyms: ["INH", "TB medicine"], scope: "general" },
+  { key: "med_methotrexate", label: "Methotrexate / DMARD", synonyms: ["methotrexate", "sulfasalazine", "DMARD"], scope: "general" },
+  { key: "med_steroids", label: "Long-term steroids", synonyms: ["prednisone", "prednisolone", "corticosteroids"], scope: "general" },
+  { key: "bariatric_surgery", label: "Weight-loss (bariatric) surgery", synonyms: ["gastric bypass", "gastric sleeve", "stomach surgery"], scope: "general" },
 ];
+
+/**
+ * Keys in CONDITION_TAXONOMY that are medications / procedures rather than diagnoses. They stay
+ * `scope: "general"` so scoring and sex-gating are untouched, but the picker groups them under
+ * their own "Medications & procedures" heading so users read them as "things I take/had", not
+ * "conditions I've been diagnosed with".
+ */
+export const MEDICATION_KEYS: ReadonlySet<string> = new Set([
+  "med_metformin",
+  "med_ppi",
+  "med_diuretic",
+  "med_isoniazid",
+  "med_methotrexate",
+  "med_steroids",
+  "bariatric_surgery",
+]);
 
 export const CONDITION_LABELS: Record<string, string> = CONDITION_TAXONOMY.reduce<
   Record<string, string>
@@ -276,11 +319,19 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "brittle_nails", weight: 3, onset: "late" },
       { type: "symptom", key: "shortness_of_breath", weight: 4, onset: "late" },
       { type: "symptom", key: "tingling", weight: 2, onset: "late" },
+      // Additional iron-deficiency signs named in the reference table.
+      { type: "symptom", key: "abnormal_heart_rhythm", weight: 2, onset: "late" },
+      { type: "symptom", key: "cracked_mouth_corners", weight: 2, onset: "late" },
       { type: "condition", key: "vegetarian_or_vegan", weight: 2 },
       { type: "condition", key: "pregnancy", weight: 2 },
+      // Drug/procedure-induced: PPIs cut stomach acid needed for iron absorption; bariatric
+      // surgery bypasses the main iron-absorbing duodenum; celiac damages the absorbing mucosa.
+      { type: "condition", key: "med_ppi", weight: 2 },
+      { type: "condition", key: "bariatric_surgery", weight: 3 },
+      { type: "condition", key: "celiac_disease", weight: 3 },
       { type: "demographic", key: "heavy_menstrual_periods", weight: 3 },
     ],
-    max_possible_score: 38,
+    max_possible_score: 50,
     food_sources: ["Red meat", "Spinach", "Lentils", "Fortified cereals", "Pumpkin seeds"],
   },
   {
@@ -302,14 +353,28 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "tingling", weight: 4, onset: "late" },
       { type: "symptom", key: "memory_loss", weight: 3, onset: "late" },
       { type: "symptom", key: "mouth_sores", weight: 3, onset: "late" },
+      // Glossitis (sore, smooth tongue) is a classic B12 sign; SOB & dizziness are early
+      // anemia symptoms named in the Lesson 7 reference.
+      { type: "symptom", key: "sore_tongue", weight: 3, onset: "late" },
+      { type: "symptom", key: "shortness_of_breath", weight: 2, onset: "early" },
+      { type: "symptom", key: "dizziness", weight: 2, onset: "early" },
+      // Sub-acute combined degeneration of the cord → loss of coordination (ataxia).
+      { type: "symptom", key: "poor_coordination", weight: 3, onset: "late" },
       { type: "condition", key: "vegetarian_or_vegan", weight: 3 },
       // Cross-ref: alcohol impairs B-vitamin absorption (KB implementation note).
       { type: "condition", key: "heavy_alcohol_use", weight: 2 },
-      // Cross-ref: type-2 diabetes (esp. on metformin) commonly depletes B12.
+      // Cross-ref: type-2 diabetes commonly depletes B12 (largely via metformin).
       { type: "condition", key: "diabetes_type2", weight: 2 },
+      // Drug/procedure-induced (Cleveland Clinic causes section): metformin & PPIs are the two
+      // classic B12-depleting drugs; bariatric surgery removes intrinsic-factor–producing tissue.
+      { type: "condition", key: "med_metformin", weight: 3 },
+      { type: "condition", key: "med_ppi", weight: 2 },
+      { type: "condition", key: "bariatric_surgery", weight: 3 },
+      // Autoimmune destruction of gastric parietal cells → pernicious anemia (article-named cause).
+      { type: "condition", key: "autoimmune_disorder_other", weight: 2 },
       { type: "demographic", key: "age_over_60", weight: 2 },
     ],
-    max_possible_score: 37,
+    max_possible_score: 57,
     food_sources: ["Meat", "Eggs", "Dairy", "Fortified cereals", "Fish"],
   },
   {
@@ -323,6 +388,8 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     signals: [
       { type: "symptom", key: "fatigue", weight: 3, onset: "early" },
       { type: "symptom", key: "muscle_weakness", weight: 4, onset: "early" },
+      // Diffuse muscle aches are a common vitamin-D-deficiency presentation.
+      { type: "symptom", key: "muscle_ache", weight: 3, onset: "early" },
       { type: "symptom", key: "bone_pain", weight: 5, onset: "late" },
       { type: "symptom", key: "weak_bones", weight: 4, onset: "late" },
       { type: "condition", key: "obesity", weight: 2 },
@@ -334,9 +401,15 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "demographic", key: "bmi_high", weight: 2 },
       { type: "demographic", key: "bmi_overweight", weight: 1 },
       { type: "demographic", key: "low_sun_exposure", weight: 3 },
+      // Drug/procedure-induced: long-term steroids impair vitamin-D-dependent calcium handling;
+      // bariatric surgery reduces fat-soluble-vitamin absorption.
+      { type: "condition", key: "med_steroids", weight: 2 },
+      { type: "condition", key: "bariatric_surgery", weight: 2 },
+      // Fat-soluble vitamin — celiac malabsorption reduces uptake.
+      { type: "condition", key: "celiac_disease", weight: 2 },
       { type: "demographic", key: "age_over_60", weight: 2 },
     ],
-    max_possible_score: 32,
+    max_possible_score: 41,
     food_sources: ["Fatty fish", "Egg yolks", "Fortified dairy", "Sunlight exposure"],
   },
   {
@@ -359,9 +432,16 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "condition", key: "perimenopause", weight: 2 },
       { type: "condition", key: "osteoporosis", weight: 2 },
       { type: "condition", key: "lactose_intolerance", weight: 2 },
+      // Drug/procedure-induced: PPIs reduce acid-dependent calcium absorption; long-term
+      // steroids promote calcium loss; bariatric surgery limits absorption.
+      { type: "condition", key: "med_ppi", weight: 1 },
+      { type: "condition", key: "med_steroids", weight: 2 },
+      { type: "condition", key: "bariatric_surgery", weight: 2 },
+      // Celiac malabsorption (+ associated low vitamin D) reduces calcium uptake.
+      { type: "condition", key: "celiac_disease", weight: 2 },
       { type: "demographic", key: "age_over_60", weight: 2 },
     ],
-    max_possible_score: 33,
+    max_possible_score: 40,
     food_sources: ["Dairy products", "Soybeans", "Leafy greens", "Fig", "Fish", "Nuts"],
   },
   {
@@ -375,17 +455,27 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     signals: [
       { type: "symptom", key: "muscle_cramps", weight: 4, onset: "early" },
       { type: "symptom", key: "tingling", weight: 3, onset: "early" },
+      { type: "symptom", key: "numbness", weight: 2, onset: "early" },
       { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
       { type: "symptom", key: "insomnia", weight: 2, onset: "early" },
       { type: "symptom", key: "muscle_weakness", weight: 3, onset: "early" },
+      { type: "symptom", key: "muscle_ache", weight: 2, onset: "early" },
       // Magnesium deficiency is a well-established migraine/headache trigger.
       { type: "symptom", key: "headache", weight: 3, onset: "early" },
+      { type: "symptom", key: "migraine", weight: 3, onset: "early" },
+      // Low magnesium is linked to stress/anxiety and poor stress resilience.
+      { type: "symptom", key: "stress", weight: 2, onset: "early" },
+      { type: "symptom", key: "anxiety", weight: 2, onset: "early" },
       { type: "symptom", key: "abnormal_heart_rhythm", weight: 3, onset: "late" },
       // Cross-ref: alcohol depletes magnesium; chronic migraine ties to low magnesium.
       { type: "condition", key: "heavy_alcohol_use", weight: 2 },
       { type: "condition", key: "chronic_migraine", weight: 3 },
+      // Drug-induced: long-term PPI use and diuretics both cause renal/gut magnesium loss
+      // (FDA has a standing warning on PPI-associated hypomagnesemia).
+      { type: "condition", key: "med_ppi", weight: 2 },
+      { type: "condition", key: "med_diuretic", weight: 3 },
     ],
-    max_possible_score: 25,
+    max_possible_score: 41,
     food_sources: ["Nuts", "Seeds", "Whole grains", "Leafy greens", "Dark chocolate"],
   },
   {
@@ -403,9 +493,13 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "poor_wound_healing", weight: 3, onset: "late" },
       { type: "symptom", key: "skin_rash", weight: 2, onset: "late" },
       { type: "symptom", key: "delayed_growth", weight: 3, onset: "late" },
+      // White spots/bands on nails (leukonychia) are a recognised zinc-deficiency sign.
+      { type: "symptom", key: "nail_white_spots", weight: 2, onset: "late" },
       { type: "condition", key: "vegetarian_or_vegan", weight: 2 },
+      // Procedure-induced: bariatric surgery is a recognised cause of zinc malabsorption.
+      { type: "condition", key: "bariatric_surgery", weight: 2 },
     ],
-    max_possible_score: 20,
+    max_possible_score: 24,
     food_sources: ["Meat", "Shellfish", "Legumes", "Seeds", "Nuts"],
   },
   {
@@ -423,11 +517,24 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "irritability", weight: 2, onset: "early" },
       { type: "symptom", key: "general_weakness", weight: 2, onset: "early" },
       { type: "symptom", key: "mouth_sores", weight: 3, onset: "late" },
+      // Glossitis (sore tongue) is a recognised folate-deficiency sign (Lesson 7).
+      { type: "symptom", key: "sore_tongue", weight: 2, onset: "late" },
+      // Cheilosis (cracked lips/corners) is a listed folate sign alongside B2/B6.
+      { type: "symptom", key: "cracked_mouth_corners", weight: 1, onset: "late" },
+      // Palpitations, headache and forgetfulness are named folate-deficiency signs (reference table).
+      { type: "symptom", key: "abnormal_heart_rhythm", weight: 2, onset: "late" },
+      { type: "symptom", key: "headache", weight: 1, onset: "early" },
+      { type: "symptom", key: "memory_loss", weight: 1, onset: "late" },
       { type: "condition", key: "pregnancy", weight: 3 },
       // Cross-ref: alcohol impairs folate absorption.
       { type: "condition", key: "heavy_alcohol_use", weight: 2 },
+      // Drug-induced: methotrexate is a folate antagonist; sulfasalazine (a DMARD, named in the
+      // Cleveland Clinic causes list) impairs folate absorption.
+      { type: "condition", key: "med_methotrexate", weight: 3 },
+      // Celiac damages the jejunum where folate is absorbed.
+      { type: "condition", key: "celiac_disease", weight: 2 },
     ],
-    max_possible_score: 20,
+    max_possible_score: 32,
     food_sources: ["Leafy greens", "Beans", "Citrus fruits", "Fortified grains"],
   },
   {
@@ -480,6 +587,8 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     low_condition_name: "Vitamin K Deficiency",
     high_condition_name: "Rarely clinically significant when elevated",
     confirming_lab_test: "Prothrombin time (PT/INR)",
+    // Dietary vitamin K deficiency is uncommon in adults (gut flora + leafy greens); mildly damped.
+    prevalence: 0.7,
     signals: [
       { type: "symptom", key: "bleeding", weight: 5, onset: "late" },
       { type: "symptom", key: "blood_in_stools", weight: 4, onset: "late" },
@@ -502,8 +611,11 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
       { type: "symptom", key: "constipation", weight: 2, onset: "early" },
       { type: "symptom", key: "abnormal_heart_rhythm", weight: 4, onset: "late" },
+      // Drug-induced: loop & thiazide diuretics are the classic cause of potassium wasting
+      // (Cleveland Clinic causes section names diuretics).
+      { type: "condition", key: "med_diuretic", weight: 4 },
     ],
-    max_possible_score: 14,
+    max_possible_score: 18,
     food_sources: ["Banana", "Potato", "Spinach", "Beans", "Avocado"],
   },
   {
@@ -533,6 +645,8 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     low_condition_name: "Beriberi",
     high_condition_name: "Rarely clinically significant when elevated",
     confirming_lab_test: "Erythrocyte transketolase activity or plasma thiamine",
+    // Thiamine deficiency is uncommon outside alcohol use / malabsorption; mildly damped.
+    prevalence: 0.7,
     signals: [
       { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
       { type: "symptom", key: "confusion", weight: 3, onset: "late" },
@@ -540,10 +654,17 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "tingling", weight: 3, onset: "late" },
       { type: "symptom", key: "muscle_weakness", weight: 3, onset: "late" },
       { type: "symptom", key: "abnormal_heart_rhythm", weight: 3, onset: "late" },
+      // Early thiamine-deficiency signs named in the reference table: anorexia, weight loss,
+      // cracked lips.
+      { type: "symptom", key: "poor_appetite", weight: 2, onset: "early" },
+      { type: "symptom", key: "weight_loss", weight: 1, onset: "early" },
+      { type: "symptom", key: "cracked_mouth_corners", weight: 1, onset: "early" },
       // Cross-ref: alcohol is a classic driver of thiamine deficiency.
       { type: "condition", key: "heavy_alcohol_use", weight: 3 },
+      // Drug-induced: chronic loop-diuretic (furosemide) use increases urinary thiamine loss.
+      { type: "condition", key: "med_diuretic", weight: 2 },
     ],
-    max_possible_score: 20,
+    max_possible_score: 26,
     food_sources: ["Whole grains", "Pork", "Legumes", "Nuts", "Seeds"],
   },
   {
@@ -557,14 +678,26 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     signals: [
       { type: "symptom", key: "irritability", weight: 2, onset: "early" },
       { type: "symptom", key: "depression", weight: 2, onset: "early" },
+      // B6 is a cofactor for serotonin/GABA synthesis — low B6 is linked to anxiety & low mood.
+      { type: "symptom", key: "anxiety", weight: 2, onset: "early" },
       { type: "symptom", key: "confusion", weight: 2, onset: "late" },
       { type: "symptom", key: "mouth_sores", weight: 2, onset: "late" },
+      // Angular cheilitis + glossitis are classic B6 signs (Lesson 7: cracked/sore lips, inflamed tongue).
+      { type: "symptom", key: "cracked_mouth_corners", weight: 2, onset: "early" },
+      { type: "symptom", key: "sore_tongue", weight: 2, onset: "early" },
       { type: "symptom", key: "numbness", weight: 3, onset: "late" },
       { type: "symptom", key: "tingling", weight: 3, onset: "late" },
       { type: "symptom", key: "skin_rash", weight: 2, onset: "late" },
       { type: "symptom", key: "weak_immunity", weight: 2, onset: "early" },
+      // Poor coordination + insomnia are named B6-deficiency signs in the reference table.
+      { type: "symptom", key: "poor_coordination", weight: 2, onset: "late" },
+      { type: "symptom", key: "insomnia", weight: 1, onset: "early" },
+      // Cleveland Clinic lists B6 among the anemia-causing B-vitamin deficiencies.
+      { type: "symptom", key: "anemia", weight: 2, onset: "late" },
+      // Drug-induced: isoniazid (TB therapy) is the textbook B6 antagonist — co-prescribed with B6.
+      { type: "condition", key: "med_isoniazid", weight: 4 },
     ],
-    max_possible_score: 18,
+    max_possible_score: 33,
     food_sources: ["Chickpeas", "Poultry", "Fish", "Potatoes", "Bananas"],
   },
   {
@@ -605,6 +738,251 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
     ],
     max_possible_score: 20,
     food_sources: ["Iodized salt", "Seafood", "Dairy", "Eggs"],
+  },
+  {
+    target: "vitamin_e_deficiency",
+    category: "nutrient",
+    display_name: "Vitamin E Deficiency",
+    normal_range: { low: 5.5, high: 17, unit: "mg/L (alpha-tocopherol)" },
+    low_condition_name: "Vitamin E Deficiency",
+    high_condition_name: "Vitamin E Toxicity (rare, usually from supplements)",
+    confirming_lab_test: "Serum alpha-tocopherol",
+    // Dietary vitamin E deficiency is rare outside fat-malabsorption states.
+    prevalence: 0.6,
+    signals: [
+      // Vitamin E deficiency is primarily neuromuscular — nerve/muscle signs dominate.
+      { type: "symptom", key: "muscle_weakness", weight: 4, onset: "early" },
+      { type: "symptom", key: "poor_coordination", weight: 4, onset: "late" },
+      { type: "symptom", key: "numbness", weight: 3, onset: "late" },
+      { type: "symptom", key: "tingling", weight: 3, onset: "late" },
+      { type: "symptom", key: "muscle_cramps", weight: 2, onset: "early" },
+      { type: "symptom", key: "anemia", weight: 2, onset: "late" },
+      { type: "symptom", key: "weak_immunity", weight: 2, onset: "early" },
+      { type: "symptom", key: "blurred_vision", weight: 2, onset: "late" },
+      // Fat-soluble vitamin — fat malabsorption is the usual real-world cause.
+      { type: "condition", key: "celiac_disease", weight: 2 },
+      { type: "condition", key: "liver_disease", weight: 2 },
+      { type: "condition", key: "bariatric_surgery", weight: 2 },
+    ],
+    max_possible_score: 28,
+    food_sources: ["Vegetable oils", "Almonds", "Sunflower seeds", "Spinach", "Avocado"],
+  },
+  {
+    target: "vitamin_b2_deficiency",
+    category: "nutrient",
+    display_name: "Vitamin B2 (Riboflavin) Deficiency",
+    normal_range: { low: 4, high: 24, unit: "mcg/dL (erythrocyte riboflavin, approx.)" },
+    low_condition_name: "Ariboflavinosis",
+    high_condition_name: "Rarely clinically significant when elevated",
+    confirming_lab_test: "Erythrocyte glutathione reductase activity coefficient (EGRAC)",
+    // Riboflavin deficiency is uncommon in the developed world (dairy/fortification).
+    prevalence: 0.6,
+    signals: [
+      // Oral-ocular-cutaneous triad is the classic riboflavin-deficiency picture.
+      { type: "symptom", key: "cracked_mouth_corners", weight: 4, onset: "early" },
+      { type: "symptom", key: "sore_tongue", weight: 4, onset: "early" },
+      { type: "symptom", key: "photophobia", weight: 3, onset: "early" },
+      { type: "symptom", key: "dry_eyes", weight: 2, onset: "early" },
+      { type: "symptom", key: "skin_rash", weight: 2, onset: "early" },
+      { type: "symptom", key: "dermatitis", weight: 2, onset: "early" },
+      { type: "symptom", key: "swollen_throat", weight: 2, onset: "early" },
+      { type: "symptom", key: "anemia", weight: 2, onset: "late" },
+      // Riboflavin has established evidence as migraine prophylaxis — low B2 ties to migraines.
+      { type: "symptom", key: "migraine", weight: 2, onset: "early" },
+      { type: "condition", key: "vegetarian_or_vegan", weight: 2 },
+      { type: "condition", key: "heavy_alcohol_use", weight: 2 },
+    ],
+    max_possible_score: 27,
+    food_sources: ["Dairy", "Eggs", "Lean meat", "Green vegetables", "Fortified cereals"],
+  },
+  {
+    target: "vitamin_b3_deficiency",
+    category: "nutrient",
+    display_name: "Vitamin B3 (Niacin) Deficiency",
+    normal_range: { low: 0.5, high: 8.4, unit: "mg/L (approx.)" },
+    low_condition_name: "Pellagra",
+    high_condition_name: "Niacin flush / toxicity (usually from supplements)",
+    confirming_lab_test: "Urinary N-methylnicotinamide (or clinical diagnosis of pellagra)",
+    // Pellagra is rare where diets aren't maize-dominant; damped accordingly.
+    prevalence: 0.6,
+    signals: [
+      // Pellagra's classic 4 D's: dermatitis, diarrhea, dementia (+ death if untreated).
+      { type: "symptom", key: "dermatitis", weight: 4, onset: "late" },
+      { type: "symptom", key: "diarrhea", weight: 3, onset: "early" },
+      { type: "symptom", key: "confusion", weight: 3, onset: "late" },
+      { type: "symptom", key: "dementia", weight: 3, onset: "late" },
+      { type: "symptom", key: "poor_appetite", weight: 2, onset: "early" },
+      // Bright-red/beefy sore tongue is a cardinal pellagra sign — weighted a bit higher.
+      { type: "symptom", key: "sore_tongue", weight: 3, onset: "early" },
+      { type: "symptom", key: "skin_rash", weight: 2, onset: "early" },
+      { type: "symptom", key: "depression", weight: 2, onset: "early" },
+      // Further niacin-deficiency signs named in the reference table.
+      { type: "symptom", key: "dizziness", weight: 1, onset: "early" },
+      { type: "symptom", key: "headache", weight: 1, onset: "early" },
+      { type: "symptom", key: "insomnia", weight: 1, onset: "early" },
+      { type: "condition", key: "heavy_alcohol_use", weight: 2 },
+    ],
+    max_possible_score: 27,
+    food_sources: ["Meat", "Poultry", "Fish", "Peanuts", "Whole grains"],
+  },
+  {
+    target: "vitamin_b5_deficiency",
+    category: "nutrient",
+    display_name: "Vitamin B5 (Pantothenic Acid) Deficiency",
+    normal_range: { low: 1.6, high: 2.7, unit: "µmol/L (whole blood, approx.)" },
+    low_condition_name: "Pantothenic Acid Deficiency (rare)",
+    high_condition_name: "Rarely clinically significant when elevated",
+    confirming_lab_test: "Whole-blood pantothenic acid (specialist test; deficiency is rare)",
+    // Isolated B5 deficiency is exceptionally rare — heavily damped so it stays a low-confidence
+    // "possible" candidate rather than topping the list off non-specific symptoms.
+    prevalence: 0.4,
+    signals: [
+      // B5 deficiency is rare and mostly non-specific; "burning feet syndrome" is its one
+      // semi-characteristic sign. Weighted modestly so it never dominates over specific matches.
+      { type: "symptom", key: "burning_feet", weight: 4, onset: "late" },
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "symptom", key: "general_weakness", weight: 2, onset: "early" },
+      { type: "symptom", key: "numbness", weight: 2, onset: "late" },
+      { type: "symptom", key: "tingling", weight: 2, onset: "late" },
+      { type: "symptom", key: "insomnia", weight: 1, onset: "early" },
+      { type: "symptom", key: "irritability", weight: 1, onset: "early" },
+    ],
+    max_possible_score: 14,
+    food_sources: ["Meat", "Eggs", "Avocado", "Broccoli", "Whole grains"],
+  },
+  {
+    target: "copper_deficiency",
+    category: "nutrient",
+    display_name: "Copper Deficiency",
+    normal_range: { low: 70, high: 140, unit: "mcg/dL" },
+    low_condition_name: "Copper Deficiency",
+    high_condition_name: "Copper Toxicity / Wilson's disease",
+    confirming_lab_test: "Serum copper + ceruloplasmin",
+    // Uncommon; classically seen with high zinc intake, malabsorption, or post-bariatric surgery.
+    // Damped enough that its non-specific signs (fatigue, hair loss) don't push it up a common
+    // iron presentation — it should surface mainly on its anemia + neuro combination.
+    prevalence: 0.55,
+    signals: [
+      // Copper deficiency causes an iron-unresponsive anemia + neutropenia, plus neuro signs.
+      { type: "symptom", key: "anemia", weight: 4, onset: "early" },
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "symptom", key: "pale_skin", weight: 2, onset: "early" },
+      { type: "symptom", key: "hair_loss", weight: 2, onset: "early" },
+      { type: "symptom", key: "premature_gray_hair", weight: 2, onset: "late" },
+      { type: "symptom", key: "dry_skin", weight: 1, onset: "early" },
+      { type: "symptom", key: "weak_immunity", weight: 2, onset: "early" },
+      { type: "symptom", key: "numbness", weight: 2, onset: "late" },
+      { type: "symptom", key: "poor_coordination", weight: 2, onset: "late" },
+      // High supplemental zinc is the classic driver of copper deficiency; bariatric surgery too.
+      { type: "condition", key: "bariatric_surgery", weight: 2 },
+    ],
+    max_possible_score: 21,
+    food_sources: ["Liver", "Shellfish", "Nuts", "Seeds", "Whole grains", "Beans"],
+  },
+  {
+    target: "selenium_deficiency",
+    category: "nutrient",
+    display_name: "Selenium Deficiency",
+    normal_range: { low: 70, high: 150, unit: "mcg/L" },
+    low_condition_name: "Selenium Deficiency",
+    high_condition_name: "Selenosis (toxicity)",
+    confirming_lab_test: "Serum selenium (or glutathione peroxidase activity)",
+    // Uncommon outside selenium-poor soil regions; relevant to thyroid function. Damped so its
+    // non-specific signs don't rank it above common deficiencies — it should surface mainly
+    // alongside thyroid dysfunction.
+    prevalence: 0.55,
+    signals: [
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "symptom", key: "muscle_weakness", weight: 3, onset: "early" },
+      { type: "symptom", key: "hair_loss", weight: 2, onset: "early" },
+      { type: "symptom", key: "weak_immunity", weight: 2, onset: "early" },
+      { type: "symptom", key: "brittle_nails", weight: 2, onset: "late" },
+      // Selenium is needed for thyroid-hormone conversion — deficiency ties to thyroid dysfunction.
+      { type: "condition", key: "thyroid_hypothyroid", weight: 3 },
+      { type: "condition", key: "autoimmune_disorder_other", weight: 2 },
+    ],
+    max_possible_score: 16,
+    food_sources: ["Brazil nuts", "Seafood", "Eggs", "Poultry", "Whole grains"],
+  },
+  {
+    target: "chromium_deficiency",
+    category: "nutrient",
+    display_name: "Chromium Deficiency",
+    normal_range: { low: 0.05, high: 0.5, unit: "µg/L (approx., poorly standardized)" },
+    low_condition_name: "Chromium Deficiency (impaired glucose tolerance)",
+    high_condition_name: "Chromium Toxicity (rare, occupational)",
+    confirming_lab_test: "No reliable routine test — assessed clinically (fasting glucose / HbA1c context)",
+    // Frank chromium deficiency is rare and its signal list is short (small denominator), so it's
+    // heavily damped — it should stay a low-confidence sidebar around glucose issues, never
+    // outranking a common deficiency (e.g. B12 in a diabetic-on-metformin with neuropathy).
+    prevalence: 0.35,
+    signals: [
+      { type: "symptom", key: "blood_sugar_swings", weight: 4, onset: "early" },
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "condition", key: "prediabetes_insulin_resistance", weight: 3 },
+      { type: "condition", key: "diabetes_type2", weight: 2 },
+    ],
+    max_possible_score: 11,
+    food_sources: ["Broccoli", "Whole grains", "Meat", "Nuts", "Brewer's yeast"],
+  },
+  {
+    target: "phosphorus_deficiency",
+    category: "nutrient",
+    display_name: "Phosphorus Deficiency",
+    normal_range: { low: 2.5, high: 4.5, unit: "mg/dL" },
+    low_condition_name: "Hypophosphatemia",
+    high_condition_name: "Hyperphosphatemia",
+    confirming_lab_test: "Serum phosphate",
+    // Dietary deficiency is rare (phosphorus is abundant in food); usually secondary to illness.
+    prevalence: 0.4,
+    signals: [
+      { type: "symptom", key: "general_weakness", weight: 3, onset: "early" },
+      { type: "symptom", key: "bone_pain", weight: 3, onset: "late" },
+      { type: "symptom", key: "poor_appetite", weight: 2, onset: "early" },
+      { type: "symptom", key: "muscle_weakness", weight: 2, onset: "early" },
+      { type: "symptom", key: "fatigue", weight: 1, onset: "early" },
+    ],
+    max_possible_score: 11,
+    food_sources: ["Chicken", "Milk", "Lentils", "Egg yolks", "Nuts", "Cheese"],
+  },
+  {
+    target: "manganese_deficiency",
+    category: "nutrient",
+    display_name: "Manganese Deficiency",
+    normal_range: { low: 4, high: 15, unit: "µg/L (approx.)" },
+    low_condition_name: "Manganese Deficiency (rare)",
+    high_condition_name: "Manganese Toxicity (usually inhalational/occupational)",
+    confirming_lab_test: "Whole-blood manganese (specialist test; deficiency is rare)",
+    // Genuinely rare, short signal list — heavily damped so it stays a low-confidence possibility.
+    prevalence: 0.35,
+    signals: [
+      { type: "symptom", key: "dermatitis", weight: 3, onset: "late" },
+      { type: "symptom", key: "memory_loss", weight: 2, onset: "late" },
+      { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
+      { type: "symptom", key: "irritability", weight: 2, onset: "early" },
+      { type: "symptom", key: "weak_bones", weight: 2, onset: "late" },
+      { type: "symptom", key: "blood_sugar_swings", weight: 1, onset: "early" },
+    ],
+    max_possible_score: 12,
+    food_sources: ["Nuts", "Legumes", "Whole grains", "Leafy greens", "Tea"],
+  },
+  {
+    target: "fluoride_deficiency",
+    category: "nutrient",
+    display_name: "Fluoride Inadequacy (Dental)",
+    normal_range: null,
+    low_condition_name: "Increased dental caries risk",
+    high_condition_name: "Fluorosis (excess)",
+    confirming_lab_test: "Assessed clinically / via dental exam (no routine blood test)",
+    // Not a classic "deficiency" — a dental-caries risk flag. Damped to stay low-confidence.
+    prevalence: 0.5,
+    signals: [
+      { type: "symptom", key: "tooth_cavities", weight: 4, onset: "early" },
+      { type: "symptom", key: "bad_teeth", weight: 3, onset: "early" },
+      { type: "symptom", key: "weak_bones", weight: 1, onset: "late" },
+    ],
+    max_possible_score: 8,
+    food_sources: ["Fluoridated water", "Tea", "Marine fish", "Fluoride toothpaste (topical)"],
   },
 
   // ---------------- HORMONE PATTERNS ----------------
@@ -744,6 +1122,9 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       "Morning + evening serum cortisol (diurnal), or salivary cortisol / 24-hr urinary free cortisol",
     signals: [
       { type: "symptom", key: "chronic_stress", weight: 5, onset: "early" },
+      // Acute stress & anxiety feed the same cortisol picture (lower-weighted than the chronic form).
+      { type: "symptom", key: "stress", weight: 3, onset: "early" },
+      { type: "symptom", key: "anxiety", weight: 2, onset: "early" },
       { type: "symptom", key: "insomnia", weight: 3, onset: "early" },
       { type: "symptom", key: "fatigue", weight: 2, onset: "early" },
       { type: "symptom", key: "irritability", weight: 2, onset: "early" },
@@ -754,7 +1135,7 @@ export const KNOWLEDGE_BASE: KnowledgeBaseEntry[] = [
       { type: "symptom", key: "acne", weight: 1, onset: "early" },
       { type: "condition", key: "anxiety_disorder", weight: 3 },
     ],
-    max_possible_score: 24,
+    max_possible_score: 29,
     food_sources: null,
     note: "Consult a doctor or endocrinologist. Stress-related cortisol imbalance is a lower-confidence, 'possible' flag — best confirmed with a diurnal cortisol test.",
   },

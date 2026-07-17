@@ -87,6 +87,26 @@ export function buildSignalSet(sub: UserSubmission): Set<string> {
  * Returns results grouped-ready (still a flat list; caller groups by category), sorted
  * desc by score within category, filtered to >= MIN_SCORE_PCT.
  */
+/**
+ * How many of an entry's strongest signals form the scoring denominator. We deliberately do NOT
+ * divide by every possible signal: a well-characterised deficiency like magnesium has a long
+ * symptom list, and dividing by all of it means even a person with its 2–3 cardinal symptoms
+ * scores low. Instead the denominator is the sum of the entry's N heaviest signals — "how strong
+ * a match looks if the most telling signs are present". This keeps big and small entries on a
+ * comparable scale so ranking reflects fit, not list length.
+ */
+export const SCORING_TOP_N = 6;
+
+/** Sum of the N largest signal weights in an entry — the effective denominator for its score. */
+export function effectiveDenominator(
+  signals: { weight: number }[],
+  topN: number = SCORING_TOP_N,
+): number {
+  const sorted = [...signals].map((s) => s.weight).sort((a, b) => b - a);
+  const sum = sorted.slice(0, topN).reduce((acc, w) => acc + w, 0);
+  return sum || 1; // guard against divide-by-zero on an empty signal list
+}
+
 export function scoreSubmission(sub: UserSubmission): ScoredResult[] {
   const present = buildSignalSet(sub);
   const results: ScoredResult[] = [];
@@ -114,7 +134,16 @@ export function scoreSubmission(sub: UserSubmission): ScoredResult[] {
 
     if (matchedWeight === 0) continue;
 
-    const raw = (matchedWeight / entry.max_possible_score) * 100;
+    // Prevalence damping: a rare deficiency with a short signal list shouldn't outrank a common
+    // one just because a couple of its non-specific symptoms matched. Defaults to 1 (no damping).
+    const prevalence = entry.prevalence ?? 1;
+    // Denominator is the entry's strongest-N signals (see effectiveDenominator), not its full
+    // list — so having a deficiency's few cardinal symptoms yields a strong score even when the
+    // entry also carries many secondary signals. matchedWeight can exceed this (a user may match
+    // more than N signals), so clamp the ratio to 1 before scaling.
+    const denom = effectiveDenominator(entry.signals);
+    const ratio = Math.min(matchedWeight / denom, 1);
+    const raw = ratio * 100 * prevalence;
 
     // Presentation caps: global 95%, organ flags additionally capped lower.
     const cap =
@@ -156,6 +185,26 @@ export function buildReport(sub: UserSubmission): EncodedReport {
     kb_version: KB_VERSION,
   };
 }
+
+/**
+ * Human likelihood band for a match %. The raw % is a fraction of every possible signal
+ * for that target, so even a textbook-strong case rarely exceeds ~50%. These bands
+ * translate that into language a coach and client can read at a glance without implying
+ * false certainty. Tuned to the engine's real output range, not a naive 0–100 scale.
+ */
+export type Likelihood = "high" | "moderate" | "low";
+
+export function likelihoodBand(pct: number): Likelihood {
+  if (pct >= 40) return "high";
+  if (pct >= 22) return "moderate";
+  return "low";
+}
+
+export const LIKELIHOOD_LABEL: Record<Likelihood, string> = {
+  high: "High likelihood",
+  moderate: "Moderate likelihood",
+  low: "Low likelihood",
+};
 
 export const CATEGORY_ORDER: Category[] = ["nutrient", "hormone", "organ_flag"];
 

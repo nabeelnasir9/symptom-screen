@@ -1,8 +1,26 @@
 "use client";
 
-import { splitByOnset } from "@/lib/scoring";
+import { splitByOnset, likelihoodBand, LIKELIHOOD_LABEL } from "@/lib/scoring";
 import type { Category, ScoredResult } from "@/lib/types";
 import { IconFlask, IconInfo, IconLeaf } from "./Icons";
+
+/** Visual tone for each likelihood band. */
+const LIKELIHOOD_TONE: Record<
+  ReturnType<typeof likelihoodBand>,
+  { bg: string; fg: string; line: string }
+> = {
+  high: { bg: "var(--accent-tint)", fg: "var(--accent)", line: "var(--accent)" },
+  moderate: {
+    bg: "var(--amber-tint)",
+    fg: "var(--amber)",
+    line: "var(--amber-line)",
+  },
+  low: {
+    bg: "var(--surface-muted)",
+    fg: "var(--ink-soft)",
+    line: "var(--line)",
+  },
+};
 
 const THEME: Record<Category, { accent: string; soft: string }> = {
   nutrient: {
@@ -76,12 +94,15 @@ function SignalPills({
   );
 }
 
-export function ResultCard({ r }: { r: ScoredResult }) {
+export function ResultCard({ r, rank }: { r: ScoredResult; rank?: number }) {
   const theme = THEME[r.category];
   const { early, late } = splitByOnset(r.matched_signals);
   const riskFactors = r.matched_signals.filter(
     (m) => m.type === "condition" || m.type === "demographic",
   );
+  // Organ flags are advisory, not ranked deficiency matches — no likelihood band on them.
+  const band = r.category === "organ_flag" ? null : likelihoodBand(r.match_score_pct);
+  const tone = band ? LIKELIHOOD_TONE[band] : null;
 
   return (
     <article
@@ -95,13 +116,32 @@ export function ResultCard({ r }: { r: ScoredResult }) {
       >
         <ScoreRing pct={r.match_score_pct} color={theme.accent} />
         <div className="min-w-0">
-          <h3 className="text-lg font-semibold leading-tight text-[var(--ink)]">
-            {r.display_name}
-          </h3>
-          <p className="mt-0.5 text-[0.82rem] text-[var(--ink-soft)]">
-            {r.match_score_pct}% symptom match
-            {r.category === "organ_flag" && " · advisory flag"}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {rank != null && r.category !== "organ_flag" && (
+              <span
+                className="rounded-full bg-[var(--ink)] px-2 py-0.5 text-[0.7rem] font-bold text-[var(--surface)]"
+                title={`Ranked #${rank} in this section`}
+              >
+                #{rank}
+              </span>
+            )}
+            <h3 className="text-lg font-semibold leading-tight text-[var(--ink)]">
+              {r.display_name}
+            </h3>
+          </div>
+          {band && tone ? (
+            <span
+              className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.76rem] font-semibold"
+              style={{ background: tone.bg, color: tone.fg, borderColor: tone.line }}
+            >
+              {LIKELIHOOD_LABEL[band]}
+              <span className="opacity-60">· {r.match_score_pct}% match</span>
+            </span>
+          ) : (
+            <p className="mt-0.5 text-[0.82rem] text-[var(--ink-soft)]">
+              {r.match_score_pct}% symptom match · advisory flag
+            </p>
+          )}
         </div>
       </div>
 

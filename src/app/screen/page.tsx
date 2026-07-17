@@ -6,6 +6,7 @@ import { Stepper } from "@/components/Stepper";
 import {
   StepProfile,
   isProfileValid,
+  heightEntryToCm,
   type ProfileState,
 } from "@/components/steps/StepProfile";
 import { StepConditions } from "@/components/steps/StepConditions";
@@ -97,7 +98,8 @@ export default function ScreenPage() {
   const submit = () => {
     setSubmitting(true);
     const submission: UserSubmission = {
-      height_cm: Number(profile.height_cm),
+      // Parse feet-style entries ("5.6") to cm in case the field wasn't blurred before submit.
+      height_cm: heightEntryToCm(profile.height_cm) ?? Number(profile.height_cm),
       weight_kg: Number(profile.weight_kg),
       age: Number(profile.age),
       sex: profile.sex === "" ? "female" : profile.sex,

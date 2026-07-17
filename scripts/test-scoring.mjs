@@ -1,7 +1,7 @@
 // Standalone sanity test for the scoring engine + KB integrity.
 // Run: node --experimental-strip-types scripts/test-scoring.mjs  (Node 22+)
 import { KNOWLEDGE_BASE, computeMaxScore, SYMPTOM_TAXONOMY, CONDITION_TAXONOMY } from "../src/lib/knowledge-base.ts";
-import { scoreSubmission, buildSignalSet, computeBmi } from "../src/lib/scoring.ts";
+import { scoreSubmission, buildSignalSet, computeBmi, likelihoodBand, effectiveDenominator, SCORING_TOP_N } from "../src/lib/scoring.ts";
 
 let failures = 0;
 const assert = (cond, msg) => {
@@ -32,7 +32,11 @@ for (const e of KNOWLEDGE_BASE) {
   assert(!seen.has(e.target), `unique target ${e.target}`);
   seen.add(e.target);
 }
-assert(KNOWLEDGE_BASE.length === 24, `24 targets total (got ${KNOWLEDGE_BASE.length})`);
+const nCat = c => KNOWLEDGE_BASE.filter(e => e.category === c).length;
+assert(nCat("nutrient") === 26, `26 nutrient targets (got ${nCat("nutrient")})`);
+assert(nCat("hormone") === 6, `6 hormone targets (got ${nCat("hormone")})`);
+assert(nCat("organ_flag") === 2, `2 organ-flag targets (got ${nCat("organ_flag")})`);
+assert(KNOWLEDGE_BASE.length === 34, `34 targets total (got ${KNOWLEDGE_BASE.length})`);
 
 console.log("\n== 4. BMI derivation ==");
 assert(Math.round(computeBmi(170, 65)) === 22, "170cm/65kg ~= 22 BMI");
@@ -50,7 +54,13 @@ assert(set.has("vegetarian_or_vegan"), "vegan signal in set");
 const results = scoreSubmission(sub);
 const b12 = results.find(r => r.target === "vitamin_b12_deficiency");
 assert(b12 !== undefined, "B12 deficiency surfaces");
-assert(b12 && b12.match_score_pct >= 40, `B12 score reasonable (${b12?.match_score_pct}%)`);
+// A vegan with the classic B12-neuro cluster should surface B12 as the #1 nutrient result and
+// at least a "moderate" likelihood. We assert rank + band rather than a raw %, because the raw %
+// is a fraction of every possible signal — adding drug-induced causes (metformin/PPI/etc.) to the
+// KB legitimately lowers it, so a fixed %-threshold is the wrong invariant. See likelihoodBand().
+const topNutrient = results.find(r => r.category === "nutrient");
+assert(topNutrient?.target === "vitamin_b12_deficiency", `B12 is top nutrient (got ${topNutrient?.target})`);
+assert(b12 && likelihoodBand(b12.match_score_pct) !== "low", `B12 at least moderate likelihood (${b12?.match_score_pct}%, ${b12 && likelihoodBand(b12.match_score_pct)})`);
 assert(results.every(r => r.match_score_pct <= 95), "no result above 95%");
 assert(results.every(r => r.category !== "organ_flag" || r.match_score_pct <= 60), "organ flags capped at 60%");
 console.log("  → top results:", results.slice(0,5).map(r => `${r.display_name} ${r.match_score_pct}%`).join(", "));
@@ -95,6 +105,64 @@ const setOverweight = buildSignalSet({ height_cm:170, weight_kg:78, age:40, sex:
 assert(setOverweight.has("bmi_overweight"), "BMI ~27 derives bmi_overweight");
 const setNoBmi = buildSignalSet({ height_cm:0, weight_kg:0, age:40, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:[], symptoms:["bmi_high"] });
 assert(setNoBmi.has("bmi_high"), "self-reported obese used when BMI can't be computed");
+
+console.log("\n== 6e. medication-induced depletion: drugs feed the right deficiencies ==");
+// Metformin depletes B12: a long-term-metformin patient with fatigue + tingling (the classic
+// B12-neuropathy pair) should surface B12 — the drug reinforces the symptom pattern.
+const metforminCase = scoreSubmission({ height_cm:170, weight_kg:80, age:55, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["med_metformin"], symptoms:["fatigue","tingling"] });
+assert(metforminCase.some(r => r.target === "vitamin_b12_deficiency"), "metformin + neuro symptoms surfaces B12");
+// Diuretic should raise potassium and magnesium.
+const diureticCase = scoreSubmission({ height_cm:165, weight_kg:70, age:60, sex:"female", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["med_diuretic"], symptoms:["muscle_cramps"] });
+assert(diureticCase.some(r => r.target === "potassium_deficiency"), "diuretic surfaces potassium");
+assert(diureticCase.some(r => r.target === "magnesium_deficiency"), "diuretic surfaces magnesium");
+// Isoniazid should raise B6.
+const inhCase = scoreSubmission({ height_cm:170, weight_kg:65, age:40, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["med_isoniazid"], symptoms:["tingling"] });
+assert(inhCase.some(r => r.target === "vitamin_b6_deficiency"), "isoniazid surfaces B6");
+// Every medication/procedure key must be a real, scoped condition in the taxonomy (no typos).
+const medKeys = ["med_metformin","med_ppi","med_diuretic","med_isoniazid","med_methotrexate","med_steroids","bariatric_surgery"];
+const condKeySet = new Set(CONDITION_TAXONOMY.map(c => c.key));
+for (const k of medKeys) assert(condKeySet.has(k), `medication '${k}' exists in condition taxonomy`);
+
+console.log("\n== 6f. prevalence damping: rare deficiencies don't outrank common ones ==");
+// A vegan with non-specific neuro symptoms must surface B12 (common) above B5 (rare, damped).
+const veganNeuro = scoreSubmission({ height_cm:175, weight_kg:70, age:35, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["vegetarian_or_vegan"], symptoms:["fatigue","numbness","tingling","memory_loss"] });
+const b12i = veganNeuro.findIndex(r => r.target === "vitamin_b12_deficiency");
+const b5i = veganNeuro.findIndex(r => r.target === "vitamin_b5_deficiency");
+assert(b12i !== -1 && (b5i === -1 || b12i < b5i), `B12 ranks above rare B5 (b12 idx ${b12i}, b5 idx ${b5i})`);
+// Every damped entry must carry a prevalence in (0,1]; undamped entries omit it (treated as 1).
+for (const e of KNOWLEDGE_BASE) {
+  if (e.prevalence !== undefined) assert(e.prevalence > 0 && e.prevalence <= 1, `${e.target} prevalence in (0,1]`);
+}
+
+console.log("\n== 6g. new minerals: surface for the right signals, rare ones stay damped ==");
+// Chromium should appear for blood-sugar swings + insulin resistance.
+const chromCase = scoreSubmission({ height_cm:165, weight_kg:85, age:45, sex:"female", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["prediabetes_insulin_resistance"], symptoms:["blood_sugar_swings","fatigue"] });
+assert(chromCase.some(r => r.target === "chromium_deficiency"), "chromium surfaces for blood-sugar swings + insulin resistance");
+// Copper should surface with anemia + neuro signs (its characteristic combo).
+const copperCase = scoreSubmission({ height_cm:170, weight_kg:65, age:50, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:["bariatric_surgery"], symptoms:["anemia","numbness","poor_coordination"] });
+assert(copperCase.some(r => r.target === "copper_deficiency"), "copper surfaces with anemia + neuro");
+// Rare minerals must never top a classic iron presentation.
+const ironTop = scoreSubmission({ height_cm:160, weight_kg:55, age:30, sex:"female", low_sun_exposure:false, heavy_menstrual_periods:true, conditions:[], symptoms:["anemia","fatigue","pale_skin","hair_loss","brittle_nails"] });
+const rareOnTop = ["manganese_deficiency","phosphorus_deficiency","fluoride_deficiency"].includes(ironTop[0]?.target);
+assert(ironTop[0]?.target === "iron_deficiency" && !rareOnTop, `iron tops classic anemia case (got ${ironTop[0]?.target})`);
+
+console.log("\n== 6h. top-N denominator: cardinal symptoms score strongly despite long lists ==");
+// effectiveDenominator = sum of the N heaviest weights, so it never exceeds the full sum and
+// isn't inflated by a long tail of secondary signals.
+assert(SCORING_TOP_N >= 4 && SCORING_TOP_N <= 10, `SCORING_TOP_N is a sane window (${SCORING_TOP_N})`);
+for (const e of KNOWLEDGE_BASE) {
+  const full = computeMaxScore(e.signals);
+  const eff = effectiveDenominator(e.signals);
+  assert(eff <= full && eff > 0, `${e.target}: effective denom ${eff} within (0, ${full}]`);
+}
+// A magnesium-heavy presentation (its two cardinal-ish signs) now lands at least "moderate",
+// where dividing by the full list previously buried it at "low".
+const mgCase = scoreSubmission({ height_cm:160, weight_kg:82, age:47, sex:"female", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:[], symptoms:["numbness","migraine","anemia","joint_pain"] });
+const mg = mgCase.find(r => r.target === "magnesium_deficiency");
+assert(mg && likelihoodBand(mg.match_score_pct) !== "low", `magnesium reaches ≥moderate on numbness+migraine (${mg?.match_score_pct}%)`);
+// A textbook iron case should now read clearly "high", not a mid "moderate".
+const ironHi = scoreSubmission({ height_cm:158, weight_kg:68, age:34, sex:"female", low_sun_exposure:true, heavy_menstrual_periods:true, conditions:[], symptoms:["anemia","fatigue","pale_skin","hair_loss","brittle_nails"] });
+assert(likelihoodBand(ironHi[0].match_score_pct) === "high", `classic iron case reads high (${ironHi[0].match_score_pct}%)`);
 
 console.log("\n== 7. empty submission -> no results ==");
 const empty = scoreSubmission({ height_cm:170, weight_kg:65, age:25, sex:"male", low_sun_exposure:false, heavy_menstrual_periods:false, conditions:[], symptoms:[] });

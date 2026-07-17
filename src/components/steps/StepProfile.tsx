@@ -12,8 +12,47 @@ export interface ProfileState {
   heavy_menstrual_periods: boolean;
 }
 
+/**
+ * Interpret a raw height entry that might be in feet (how most people here think of height) and
+ * return centimetres. People type it a few ways, all handled here:
+ *   "5.5"  → 5 ft 5 in   (the digits after the dot are INCHES, the common local convention)
+ *   "5.11" → 5 ft 11 in
+ *   "5"    → 5 ft 0 in
+ *   "5'6", "5 6", "5ft6" → 5 ft 6 in
+ *   "168", "170" → already centimetres, returned unchanged
+ * Anything ≥ 90 is treated as cm (a plausible person is 90–250 cm). Returns null if it can't parse
+ * to a sane height, so the caller can leave the field alone.
+ */
+export function heightEntryToCm(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+
+  // Already centimetres: a bare number 90 or above.
+  const asNum = Number(s);
+  if (!Number.isNaN(asNum) && asNum >= 90) return Math.round(asNum);
+
+  // Feet + inches written with a separator: 5'6", 5 6, 5ft6, 5-6
+  const sep = s.match(/^(\d)\s*(?:'|ft|feet|-|\s)\s*(\d{1,2})/i);
+  if (sep) {
+    const ft = Number(sep[1]);
+    const inch = Number(sep[2]);
+    if (ft >= 3 && ft <= 8 && inch >= 0 && inch < 12) return Math.round((ft * 12 + inch) * 2.54);
+  }
+
+  // Decimal-style feet where the fraction means inches: 5.5 = 5ft5in, 5.11 = 5ft11in, 6 = 6ft0in
+  const dec = s.match(/^(\d)(?:\.(\d{1,2}))?$/);
+  if (dec) {
+    const ft = Number(dec[1]);
+    const inch = dec[2] ? Number(dec[2]) : 0;
+    if (ft >= 3 && ft <= 8 && inch >= 0 && inch < 12) return Math.round((ft * 12 + inch) * 2.54);
+  }
+
+  return null;
+}
+
 export function isProfileValid(p: ProfileState): boolean {
-  const h = Number(p.height_cm);
+  // Accept either a cm value or an unconverted feet entry ("5.6") — parse before range-checking.
+  const h = heightEntryToCm(p.height_cm) ?? Number(p.height_cm);
   const w = Number(p.weight_kg);
   const a = Number(p.age);
   return (
@@ -77,7 +116,11 @@ export function StepProfile({
   value: ProfileState;
   onChange: (patch: Partial<ProfileState>) => void;
 }) {
-  const bmi = computeBmi(Number(value.height_cm), Number(value.weight_kg));
+  // Use the parsed cm (so a "5.6"-style feet entry gives a correct BMI even before blur).
+  const bmi = computeBmi(
+    heightEntryToCm(value.height_cm) ?? Number(value.height_cm),
+    Number(value.weight_kg),
+  );
 
   return (
     <div className="rise space-y-6">
@@ -104,15 +147,27 @@ export function StepProfile({
           />
         </div>
         <div>
-          <label htmlFor="height" className="field-label">Height (cm)</label>
+          <label htmlFor="height" className="field-label">Height (cm or ft)</label>
           <input
             id="height"
-            inputMode="numeric"
+            inputMode="text"
             className="input"
-            placeholder="e.g. 170"
+            placeholder="170 cm or 5.6 ft"
             value={value.height_cm}
-            onChange={(e) => onChange({ height_cm: e.target.value.replace(/[^0-9.]/g, "") })}
+            // Allow digits plus the few feet separators while typing; convert to cm on blur.
+            onChange={(e) => onChange({ height_cm: e.target.value.replace(/[^0-9.'ft\s-]/gi, "") })}
+            onBlur={(e) => {
+              const cm = heightEntryToCm(e.target.value);
+              if (cm !== null) onChange({ height_cm: String(cm) });
+            }}
           />
+          {(() => {
+            const cm = heightEntryToCm(value.height_cm);
+            const looksLikeFeet = cm !== null && String(cm) !== value.height_cm.trim();
+            return looksLikeFeet ? (
+              <p className="mt-1 text-[0.78rem] text-[var(--brand)]">≈ {cm} cm</p>
+            ) : null;
+          })()}
         </div>
         <div>
           <label htmlFor="weight" className="field-label">Weight (kg)</label>

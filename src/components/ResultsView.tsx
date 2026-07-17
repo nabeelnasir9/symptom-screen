@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { decodeReport } from "@/lib/encoding";
-import { CATEGORY_ORDER, groupByCategory } from "@/lib/scoring";
+import { CATEGORY_ORDER, groupByCategory, likelihoodBand } from "@/lib/scoring";
 import { KB_VERSION } from "@/lib/knowledge-base";
-import type { Category } from "@/lib/types";
+import type { Category, ScoredResult } from "@/lib/types";
 import { ResultCard } from "./ResultCard";
 import { ResultsActions } from "./ResultsActions";
 import { DisclaimerBanner } from "./Disclaimer";
@@ -33,6 +33,72 @@ const SECTION: Record<
   },
 };
 
+/**
+ * One category section. High/moderate matches render open; low-likelihood ones (and, for
+ * nutrients, anything past the first handful) collapse behind a toggle so a strong case
+ * isn't buried under a long tail of weak candidates. Ranks stay 1-based across the whole
+ * list so a hidden card still reads "#7".
+ */
+function ResultSection({
+  cat,
+  list,
+  meta,
+}: {
+  cat: Category;
+  list: ScoredResult[];
+  meta: { title: string; blurb: string; accent: string };
+}) {
+  const [showAll, setShowAll] = useState(false);
+
+  // Organ flags are advisory and few — never collapse them.
+  const splitIndex =
+    cat === "organ_flag"
+      ? list.length
+      : list.findIndex((r) => likelihoodBand(r.match_score_pct) === "low");
+  const cut = splitIndex === -1 ? list.length : splitIndex;
+
+  const primary = list.slice(0, cut);
+  const hidden = list.slice(cut);
+  const visible = showAll ? list : primary;
+
+  return (
+    <section aria-labelledby={`sec-${cat}`}>
+      <div className="mb-4 flex items-baseline gap-3">
+        <span
+          className="h-5 w-1.5 rounded-full"
+          style={{ background: meta.accent }}
+        />
+        <div>
+          <h2
+            id={`sec-${cat}`}
+            className="font-display text-xl font-semibold tracking-tight text-[var(--ink)]"
+          >
+            {meta.title}
+          </h2>
+          <p className="text-[0.85rem] text-[var(--ink-soft)]">{meta.blurb}</p>
+        </div>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {visible.map((r, i) => (
+          <ResultCard key={r.target} r={r} rank={i + 1} />
+        ))}
+      </div>
+      {hidden.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-muted)] px-4 py-2 text-[0.85rem] font-medium text-[var(--ink-soft)] transition hover:text-[var(--ink)]"
+          aria-expanded={showAll}
+        >
+          {showAll
+            ? "Hide low-likelihood matches"
+            : `Show ${hidden.length} more low-likelihood match${hidden.length === 1 ? "" : "es"}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function EmptyState() {
   return (
     <div className="card p-8 text-center">
@@ -43,9 +109,10 @@ function EmptyState() {
         No strong matches came up
       </h2>
       <p className="mx-auto mt-2 max-w-md text-[var(--ink-soft)]">
-        None of your selected symptoms crossed our reporting threshold. That is{" "}
-        <strong>not</strong> a clean bill of health — if you feel unwell, please still
-        see a physician. You can also add more symptoms and try again.
+        We didn&apos;t have enough to point at a specific pattern. Adding a few more
+        symptoms — even mild or occasional ones — usually surfaces the most likely
+        candidates. This is <strong>not</strong> a clean bill of health; if you feel
+        unwell, please still see a physician.
       </p>
       <Link href="/screen" className="btn btn-primary mt-6">
         Refine my symptoms
@@ -137,32 +204,8 @@ export function ResultsView() {
           CATEGORY_ORDER.map((cat) => {
             const list = groups[cat];
             if (list.length === 0) return null;
-            const meta = SECTION[cat];
             return (
-              <section key={cat} aria-labelledby={`sec-${cat}`}>
-                <div className="mb-4 flex items-baseline gap-3">
-                  <span
-                    className="h-5 w-1.5 rounded-full"
-                    style={{ background: meta.accent }}
-                  />
-                  <div>
-                    <h2
-                      id={`sec-${cat}`}
-                      className="font-display text-xl font-semibold tracking-tight text-[var(--ink)]"
-                    >
-                      {meta.title}
-                    </h2>
-                    <p className="text-[0.85rem] text-[var(--ink-soft)]">
-                      {meta.blurb}
-                    </p>
-                  </div>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {list.map((r) => (
-                    <ResultCard key={r.target} r={r} />
-                  ))}
-                </div>
-              </section>
+              <ResultSection key={cat} cat={cat} list={list} meta={SECTION[cat]} />
             );
           })
         )}
